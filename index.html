@@ -1,53 +1,161 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
+  <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Visualization of ocean acidification and changing atmospheric carbon dioxide."/>
+  <meta name="theme-color" content="#f8faf9" />
+
   <link rel="shortcut icon" href="images/favicon.png" />
+  <link rel="stylesheet" href="style.css" />
+
   <title>acidtide</title>
 
-  <!-- p5.js -->
   <script src="https://cdn.jsdelivr.net/npm/p5@1.9.3/lib/p5.min.js"></script>
-
-  <!-- css -->
-  <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
-  <h1>acidtide</h1>
+  <div class="app-shell">
+    <main class="layout">
 
-  <div id="sketch-holder"></div>
+      <!-- sidebar -->
+      <aside class="control-panel">
+        <div class="panel-heading">
+          <h1>Ocean<br />acidification</h1>
 
-  <div id="controls">
-    <label>
-      year
-      <input id="yearSlider" type="range" min="1950" max="2100" value="2025" />
-      <span id="yearDisplay">2025</span>
-    </label>
+          <p>how does changing atmospheric carbon dioxide
+            affect ocean surface chemistry?
+          </p>
+        </div>
 
-    <label>
-      scenario
-      <select id="scenarioSelect">
-        <option value="optimistic">optimistic</option>
-        <option value="realistic" selected>realistic</option>
-        <option value="severe">severe</option>
-      </select>
-    </label>
+        <!-- year -->
+        <div class="control-section">
+          <div class="section-heading">
+            <label for="yearSlider">year</label>
+            <output id="yearDisplay" for="yearSlider">2026</output>
+          </div>
 
-    <button id="applyBtn">apply</button>
+          <input id="yearSlider" type="range" min="2026" max="2100" value="2026" step="1" />
+
+          <div class="range-labels">
+            <span>2026</span>
+            <span>2100</span>
+          </div>
+
+        </div>
+
+        <!-- scenario -->
+        <div class="control-section">
+
+          <label class="field-label" for="scenarioSelect">
+            emissions scenario
+          </label>
+
+          <select id="scenarioSelect">
+            <option value="optimistic">
+              optimistic / low growth
+            </option>
+
+            <option value="realistic" selected>
+              realistic / moderate growth
+            </option>
+
+            <option value="severe">
+              severe / high growth
+            </option>
+          </select>
+
+          <p id="scenarioDescription" class="field-description">* assumes atmospheric CO₂ increases by 1.5 ppm annually.</p>
+        </div>
+
+        <button id="resetBtn" class="reset-button" type="button"><span>↺</span>reset</button>
+        <br>
+
+        <!-- assumptions -->
+        <div class="assumptions">
+          <label class="field-label" for="scenarioSelect">assumptions</label>
+          <div class="assumption-row">
+            <span>reference year</span>
+            <strong>2026</strong>
+          </div>
+
+          <div class="assumption-row">
+            <span>reference CO₂</span>
+            <strong>425.62 ppm</strong>
+          </div>
+
+          <div class="assumption-row">
+            <span>reference pH</span>
+            <strong>8.10</strong>
+          </div>
+
+        </div>
+      </aside>
+
+      <!-- ocean -->
+      <section class="ocean-stage" aria-label="Animated ocean visualization">
+
+        <div id="sketch-holder"></div>
+        <div class="stage-overlay">
+          <div class="stage-top">
+            <div>
+              <h2 id="stageYear">2025</h2>
+              <p id="stageScenario">realistic scenario</p>
+            </div>
+
+            <button id="infoBtn" class="info-button" type="button" aria-label="about this simulation" aria-expanded="false" aria-controls="infoBox">i</button>
+
+          </div>
+
+          <!-- info box -->
+          <div id="infoBox" class="info-box" hidden>
+
+            <button id="closeInfoBtn" class="close-info" type="button" aria-label="Close information"> × </button>
+            <h3>about</h3>
+
+            <p>
+              The ocean absorbs approximately 30% of the carbon
+              dioxide released into the atmosphere.
+            </p>
+
+            <p>
+              Dissolved CO₂ participates in chemical reactions
+              that increase hydrogen-ion concentration and lower
+              seawater pH.
+            </p>
+
+            <p>
+              This visualization uses a simplified logarithmic
+              relationship to illustrate the trend. It's NOT a
+              full carbonate-system or climate model.
+            </p>
+
+          </div>
+
+          <!-- metrics -->
+          <div class="metrics">
+            <article class="metric-card">
+              <span class="metric-label">surface ocean pH</span>
+              <strong id="phDisplay">8.10</strong>
+              <span class="metric-note">estimated pH</span>
+            </article>
+
+            <article class="metric-card">
+              <span class="metric-label">atmospheric CO₂</span>
+              <strong id="co2Display">425.6</strong>
+              <span class="metric-note">ppm (parts per million)</span>
+            </article>
+
+            <article class="metric-card">
+              <span class="metric-label">hydrogen ions</span>
+              <strong id="acidityDisplay">+0.0%</strong>
+              <span class="metric-note">change since 2026</span>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
-
-  <div id="info">
-    ocean surface pH: <span id="phDisplay">8.05</span>
-  </div>
-
-  <button id="infoBtn">i</button>
-  <div id="infoBox">
-    <p>ocean acidification happens when co2 dissolves in seawater, forming carbonic acid, which lowers the ocean's pH.<br><br>lower pH affects marine life like corals and plankton and can change wave patterns in this simulation.<br><br>use the slider and apply button to see future scenarios.</p>
-  </div>
-
-  <!-- <footer>
-     github repo: https://github.com/renaxii/acidtide
-  # </footer> -->
 
   <script src="script.js"></script>
 </body>

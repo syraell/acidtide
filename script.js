@@ -1,141 +1,547 @@
-let time = 0
-let appliedYear = 2025
-let appliedScenario = 'realistic'
-let displayPH = 8.05
+/*
+  MODEL:
+  1. Atmospheric CO2 follows a user-selected linear scenario.
+  2. Surface ocean pH follows a calibrated logarithmic approximation.
+  3. Hydrogen-ion change is calculated from the pH difference.
+*/
 
-const BASE_YEAR = 1950
-const BASE_CO2 = 280
-const BASE_PH = 8.2
 
-// ppm increase per year
+// constants
+
+const BASE_YEAR = 2025;
+const BASE_CO2 = 425.62;
+
+const PREINDUSTRIAL_CO2 = 278;
+const PREINDUSTRIAL_PH = 8.20;
+
+const BASE_PH = 8.10;
+
+// Calibrate sensitivity against two reference points:
+
+// 278 ppm     -> pH 8.20
+// 425.62 ppm  -> pH 8.10
+
+const PH_SENSITIVITY =
+  (PREINDUSTRIAL_PH - BASE_PH) /
+  Math.log10(BASE_CO2 / PREINDUSTRIAL_CO2);
+
+
+// possible scenarios
+
 const SCENARIOS = {
-  optimistic: 0.4,
-  realistic: 0.8,
-  severe: 1.6
+
+  optimistic: {
+    growthRate: 0.5,
+    description:
+      "Assumes atmospheric CO₂ increases by 0.5 ppm annually."
+  },
+
+  realistic: {
+    growthRate: 1.5,
+    description:
+      "Assumes atmospheric CO₂ increases by 1.5 ppm annually."
+  },
+
+  severe: {
+    growthRate: 2.5,
+    description:
+      "Assumes atmospheric CO₂ increases by 2.5 ppm annually."
+  }
+
+};
+
+
+// state
+
+let time = 0;
+
+let selectedYear = BASE_YEAR;
+let selectedScenario = "realistic";
+
+let displayPH = BASE_PH;
+
+let currentMetrics = null;
+
+let yearSlider;
+let scenarioSelect;
+let yearDisplay;
+
+let phDisplay;
+let co2Display;
+let acidityDisplay;
+
+let stageYear;
+let stageScenario;
+let scenarioDescription;
+
+let resetBtn;
+
+let infoBtn;
+let closeInfoBtn;
+let infoBox;
+
+let reducedMotion = false;
+
+
+// MATH
+
+//Calculate atmospheric CO2 concentration.
+// C(y) = C0 + r * (y - y0)
+
+ /* @param {number} year
+ * @param {string} scenario
+ * @returns {number} CO2 concentration in ppm
+ */
+
+function computeCO2(year, scenario) {
+
+  const assumptions = SCENARIOS[scenario];
+
+  if (!assumptions) {
+    throw new Error(`Unknown scenario: ${scenario}`);
+  }
+
+  if (!Number.isFinite(year)) {
+    throw new Error("Year must be a finite number.");
+  }
+
+  const elapsedYears = year - BASE_YEAR;
+  return BASE_CO2 +
+    assumptions.growthRate * elapsedYears;
+
 }
 
-const WAVE_LAYERS = 3
 
-let yearSlider, yearDisplay, scenarioSelect, phDisplay
+// Calculate estimated ocean surface pH.
+// pH(C) = pH_preindustrial- k * log10(C / C_preindustrial)
+
+ // Two-point calibrated approximation; does NOT solve carbonate equilibrium
+ /*
+ @param {number} co2
+ @returns {number} estimated pH
+ */
+
+function computePH(co2) {
+
+  if (!Number.isFinite(co2) || co2 <= 0) {
+    throw new Error("CO2 must be a positive finite number.");
+  }
+
+  return PREINDUSTRIAL_PH -
+    PH_SENSITIVITY *
+    Math.log10(co2 / PREINDUSTRIAL_CO2);
+
+}
+
+// Calculate percentage change in hydrogen-ion
+// Activity relative to the 2025 reference pH.
+
+// H+ ratio = 10^(pH_reference - pH_current)
+
+// Percentage change = (ratio - 1) * 100
+
+/* @param {number} ph
+ @returns {number} percentage change
+*/
+
+function computeHydrogenIonChange(ph) {
+
+  if (!Number.isFinite(ph)) {
+    throw new Error("pH must be a finite number.");
+  }
+
+  const ratio = Math.pow(10, BASE_PH - ph);
+  return (ratio - 1) * 100;
+
+}
+
+// calculate all metrics for a given year and scenario
+// keep all displayed values consistent
+
+function calculateMetrics(year, scenario) {
+  const co2 = computeCO2(year, scenario);
+  const ph = computePH(co2);
+  const hydrogenIonChange =
+    computeHydrogenIonChange(ph);
+
+  return {
+    year,
+    scenario,
+    co2,
+    ph,
+    hydrogenIonChange
+  };
+
+}
+
+// model validation
+function runModelChecks() {
+  // Reference CO2
+  console.assert(
+    computeCO2(BASE_YEAR, "realistic") === BASE_CO2,
+    "Reference CO2 calculation failed."
+  );
+
+  // Reference pH
+  console.assert(
+    Math.abs(computePH(BASE_CO2) - BASE_PH) < 1e-10,
+    "Reference pH calibration failed."
+  );
+
+  // Reference hydrogen-ion change
+  console.assert(
+    Math.abs(computeHydrogenIonChange(BASE_PH)) < 1e-10,
+    "Reference hydrogen-ion calculation failed."
+  );
+
+  // CO2 increase over time
+  console.assert(
+    computeCO2(2100, "severe") >
+    computeCO2(2025, "severe"),
+    "CO2 should increase over time."
+  );
+
+  // pH decrease as CO2 increases
+  console.assert(
+    computePH(500) < computePH(425.62),
+    "pH should decrease as CO2 increases."
+  );
+
+  // Scenario ordering
+  console.assert(
+    computeCO2(2100, "optimistic") <
+    computeCO2(2100, "realistic") &&
+    computeCO2(2100, "realistic") <
+    computeCO2(2100, "severe"),
+    "Scenario ordering failed."
+  );
+
+
+  // Hydrogen-ion percentage
+  const testChange = computeHydrogenIonChange(8.0);
+
+  console.assert(
+    Math.abs(testChange - 25.8925) < 0.01,
+    "Hydrogen-ion percentage calculation failed."
+  );
+
+  console.info("acidtide: mathematical checks completed.");
+}
 
 function setup() {
-  const cnv = createCanvas(windowWidth, windowHeight * 0.5)
-  cnv.parent('sketch-holder')
-  noStroke()
 
-  yearSlider = select('#yearSlider')
-  yearDisplay = select('#yearDisplay')
-  scenarioSelect = select('#scenarioSelect')
-  phDisplay = select('#phDisplay')
+  const holder = document.getElementById("sketch-holder");
 
-  yearSlider.input(previewUI)
-  scenarioSelect.changed(previewUI)
-  select('#applyBtn').mousePressed(applyChanges)
+  const canvas = createCanvas(
+    holder.clientWidth,
+    holder.clientHeight
+  );
 
-  const infoBtn = select('#infoBtn')
-  const infoBox = select('#infoBox')
-  infoBtn.mousePressed(() => {
-    infoBox.style(
-      'display',
-      infoBox.style('display') === 'none' ? 'block' : 'none'
-    )
-  })
+  canvas.parent("sketch-holder");
 
-  previewUI()
+  pixelDensity(
+    Math.min(window.devicePixelRatio || 1, 2)
+  );
+
+  noStroke();
+
+  reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  ).matches;
+
+  yearSlider = document.getElementById("yearSlider");
+
+  scenarioSelect =
+    document.getElementById("scenarioSelect");
+
+  yearDisplay =
+    document.getElementById("yearDisplay");
+
+  phDisplay =
+    document.getElementById("phDisplay");
+
+  co2Display =
+    document.getElementById("co2Display");
+
+  acidityDisplay =
+    document.getElementById("acidityDisplay");
+
+  stageYear =
+    document.getElementById("stageYear");
+
+  stageScenario =
+    document.getElementById("stageScenario");
+
+  scenarioDescription =
+    document.getElementById("scenarioDescription");
+
+  resetBtn =
+    document.getElementById("resetBtn");
+
+  infoBtn =
+    document.getElementById("infoBtn");
+
+  closeInfoBtn =
+    document.getElementById("closeInfoBtn");
+
+  infoBox =
+    document.getElementById("infoBox");
+
+
+  // events
+  yearSlider.addEventListener(
+    "input",
+    updateSimulation
+  );
+
+  scenarioSelect.addEventListener(
+    "change",
+    updateSimulation
+  );
+
+  resetBtn.addEventListener(
+    "click",
+    resetSimulation
+  );
+
+  infoBtn.addEventListener(
+    "click",
+    toggleInfo
+  );
+
+  closeInfoBtn.addEventListener(
+    "click",
+    toggleInfo
+  );
+
+
+  // init
+  runModelChecks();
+  updateSimulation();
+
 }
 
+
+// interface update(s)/ing
+
+function updateSimulation() {
+
+  selectedYear = Number(yearSlider.value);
+  selectedScenario = scenarioSelect.value;
+
+  currentMetrics = calculateMetrics(
+    selectedYear,
+    selectedScenario
+  );
+
+  yearDisplay.textContent = selectedYear;
+  stageYear.textContent = selectedYear;
+
+
+  // types of secnarios
+  const scenarioNames = {
+    optimistic: "optimistic scenario",
+    realistic: "realistic scenario",
+    severe: "severe scenario"
+
+  };
+
+  stageScenario.textContent =
+    scenarioNames[selectedScenario];
+
+  scenarioDescription.textContent =
+    SCENARIOS[selectedScenario].description;
+
+
+  // metricss
+  phDisplay.textContent =
+    currentMetrics.ph.toFixed(2);
+
+  co2Display.textContent =
+    currentMetrics.co2.toFixed(1);
+
+  const change =
+    currentMetrics.hydrogenIonChange;
+
+  acidityDisplay.textContent =
+    `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`;
+
+}
+
+
+// reset to original state
+function resetSimulation() {
+  yearSlider.value = BASE_YEAR;
+  scenarioSelect.value = "realistic";
+  updateSimulation();
+}
+
+// display info panel
+function toggleInfo() {
+
+  const isHidden = infoBox.hidden;
+
+  infoBox.hidden = !isHidden;
+
+  infoBtn.setAttribute(
+    "aria-expanded",
+    String(isHidden)
+  );
+
+}
+
+// animation
 function draw() {
-  // wrapped time prevents phase blow-up
-  time = (time + 0.01) % TWO_PI
 
-  // scenario-dependent pH
-  const co2 = computeCO2(appliedYear, appliedScenario)
-  const targetPH = computePH(co2)
-
-  displayPH = lerp(displayPH, targetPH, 0.02)
-  const ph = displayPH
-
-  drawBackground()
-  drawWaves(ph)
-
-  phDisplay.html(ph.toFixed(2))
-}
-
-function drawBackground() {
-  for (let y = 0; y < height; y++) {
-    const t = map(y, 0, height, 0, 1)
-    stroke(lerpColor(color(215, 237, 247), color(135, 195, 225), t))
-    line(0, y, width, y)
+  if (!reducedMotion) {
+    time = (time + 0.006) % TWO_PI;
   }
-  noStroke()
+
+  if (currentMetrics) {
+
+    displayPH = lerp(
+      displayPH,
+      currentMetrics.ph,
+      0.035
+    );
+
+    drawBackground();
+
+    drawWaves(displayPH);
+
+  }
+
 }
 
+// bg
+function drawBackground() {
+
+  const ctx = drawingContext;
+
+  const gradient = ctx.createLinearGradient(
+    0,
+    0,
+    0,
+    height
+  );
+
+  gradient.addColorStop(0, "#b3dce9");
+  gradient.addColorStop(0.4, "#5598b6");
+  gradient.addColorStop(1, "#174b69");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+
+  // some light
+  push();
+
+  noStroke();
+
+  fill(180, 225, 240, 17);
+
+  ellipse(
+    width * 0.73,
+    height * 0.32,
+    width * 0.75,
+    height * 0.55
+  );
+
+  pop();
+
+}
+
+// WAVES
 function drawWaves(ph) {
-  const baseY = height * 0.52
 
-  // bounded roughness tied to pH
-  const calmness = map(ph, 7.65, 8.2, 1.25, 0.9)
+  const baseY = height * 0.57;
+  const severity = constrain(
+    (BASE_PH - ph) / 0.25,
+    0,
+    1
+  );
 
-  for (let layer = 0; layer < WAVE_LAYERS; layer++) {
-    const depth = layer / (WAVE_LAYERS - 1)
+  const calmColor = color(145, 208, 226);
 
-    const amplitude = 42 * calmness * (1 - depth * 0.35)
-    const wavelength = 0.014 + depth * 0.006
-    const speed = 0.6 - depth * 0.25
-    const offsetY = depth * 30
+  const affectedColor = color(74, 137, 165);
 
-    // keep layers visible
-    const alpha = lerp(190, 120, depth)
+  const WAVE_LAYERS = 4;
 
-    const baseColor = lerpColor(
-      color(170, 215, 240),
-      color(85, 145, 195),
-      map(ph, 8.2, 7.65, 0, 1)
-    )
 
-    beginShape()
-    noStroke()
-    fill(
-      red(baseColor),
-      green(baseColor),
-      blue(baseColor),
-      alpha
-    )
+  for (
+    let layer = 0;
+    layer < WAVE_LAYERS;
+    layer++
+  ) {
+    // wave math
+    const depth = layer / (WAVE_LAYERS - 1);
+    const amplitude = 24 + depth * 15;
+    const frequency = 0.009 + depth * 0.004;
+    const speed = 0.7 - depth * 0.23;
+    const offsetY = depth * 29;
 
-    for (let x = -60; x <= width + 60; x += 8) {
+    const waveColor = lerpColor(
+      calmColor,
+      affectedColor,
+      severity
+    );
+
+    waveColor.setAlpha(190 - depth * 45);
+
+    fill(waveColor);
+
+    noStroke();
+
+    beginShape();
+
+
+    for (
+      let x = -10;
+      x <= width + 10;
+      x += 5
+    ) {
+
+      const primaryWave = Math.sin(
+        x * frequency +
+        time * speed +
+        layer * 1.7
+      );
+
+      const secondaryWave = Math.sin(
+        x * frequency * 0.47 -
+        time * speed * 0.65
+      );
+
       const y =
         baseY +
         offsetY +
-        sin(x * wavelength + time * speed + layer * 2.5) * amplitude
-      vertex(x, y)
+        primaryWave * amplitude +
+        secondaryWave * amplitude * 0.28;
+
+      vertex(x, y);
+
     }
 
-    vertex(width, height)
-    vertex(0, height)
-    endShape(CLOSE)
+
+    vertex(width + 10, height);
+
+    vertex(-10, height);
+
+    endShape(CLOSE);
+
   }
+
 }
 
-// linear, bounded CO2 growth
-function computeCO2(year, scenario) {
-  const years = constrain(year - BASE_YEAR, 0, 200)
-  return BASE_CO2 + years * SCENARIOS[scenario]
-}
+// make it responsive
+function windowResized() {
 
-// visible pH response, no clamping collapse
-function computePH(co2) {
-  return constrain(
-    BASE_PH - 0.0018 * (co2 - BASE_CO2),
-    7.65,
-    8.2
-  )
-}
+  const holder =
+    document.getElementById("sketch-holder");
 
-function previewUI() {
-  yearDisplay.html(yearSlider.value())
-}
+  if (!holder) return;
 
-function applyChanges() {
-  appliedYear = int(yearSlider.value())
-  appliedScenario = scenarioSelect.value()
+  resizeCanvas(
+    holder.clientWidth,
+    holder.clientHeight
+  );
+
 }
