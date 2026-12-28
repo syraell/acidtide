@@ -3,14 +3,17 @@ ocean acidification simulation built with p5.js that visualizes how the ocean's 
 
 ## how it works
 
-* mve the slider to select a year between 1950 and 2100.
-* choose a CO₂ emission scenario
-* simulated surface pH for the current year and scenario.
-* sine waves represent the ocean surface (wave height, speed, and color change depending on the ocean pH)
+* move the year slider and switch CO₂ emission scenarios; the ocean pH, CO₂, hydrogen-ion readings, and water visualization respond immediately.
+* compare the live values to the 2026 reference and follow the chemistry chain to see how added CO₂ relates to lower pH.
+* press learn more to learn more about chemistry behind it and for explanations of its impact
 
 ### preview
-![screenshot](images/image.png)
+main screen:
+![main screen preview](images/mainscreen.png)
+
+learn screen:
+![learn screen preview](images/learnscreen.png)
 
 ### other notes
-* Built with [p5.js](https://p5js.org/) for canvas drawing and animation.
+* built with [p5.js](https://p5js.org/) for canvas drawing and animation.
 * pH is calculated from CO₂ using a simple exponential growth model and converted to a constrained pH value.

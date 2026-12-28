@@ -1,457 +1,373 @@
-/*
-  MODEL:
-  1. Atmospheric CO2 follows a user-selected linear scenario.
-  2. Surface ocean pH follows a calibrated logarithmic approximation.
-  3. Hydrogen-ion change is calculated from the pH difference.
-*/
 
-
-// constants
-
-const BASE_YEAR = 2025;
+const BASE_YEAR = 2026;
 const BASE_CO2 = 425.62;
-
+const BASE_PH = 8.10;
 const PREINDUSTRIAL_CO2 = 278;
 const PREINDUSTRIAL_PH = 8.20;
-
-const BASE_PH = 8.10;
-
-// Calibrate sensitivity against two reference points:
-
-// 278 ppm     -> pH 8.20
-// 425.62 ppm  -> pH 8.10
-
 const PH_SENSITIVITY =
   (PREINDUSTRIAL_PH - BASE_PH) /
   Math.log10(BASE_CO2 / PREINDUSTRIAL_CO2);
 
-
-// possible scenarios
-
 const SCENARIOS = {
-
   optimistic: {
-    growthRate: 0.5,
-    description:
-      "Assumes atmospheric CO₂ increases by 0.5 ppm annually."
+    rate: 0.5,
+    name: "low growth",
+    description: "CO₂ goes up by 0.5 ppm a year."
   },
-
   realistic: {
-    growthRate: 1.5,
-    description:
-      "Assumes atmospheric CO₂ increases by 1.5 ppm annually."
+    rate: 1.5,
+    name: "moderate growth",
+    description: "CO₂ goes up by 1.5 ppm a year."
   },
-
   severe: {
-    growthRate: 2.5,
-    description:
-      "Assumes atmospheric CO₂ increases by 2.5 ppm annually."
+    rate: 2.5,
+    name: "high growth",
+    description: "CO₂ goes up by 2.5 ppm a year."
   }
-
 };
 
+const REACTIONS = [
+  {
+    title: "carbon dioxide dissolves",
+    description: "CO₂ moves from the air into seawater.",
+    equation: "CO₂ (g) ⇌ CO₂ (aq)"
+  },
+  {
+    title: "carbonic acid forms",
+    description: "some dissolved CO₂ reacts with water to form carbonic acid.",
+    equation: "CO₂ + H₂O ⇌ H₂CO₃"
+  },
+  {
+    title: "hydrogen ions increase",
+    description: "carbonic acid can release hydrogen ions. more H⁺ means a lower pH.",
+    equation: "H₂CO₃ ⇌ H⁺ + HCO₃⁻"
+  },
+  {
+    title: "less carbonate is available",
+    description: "H⁺ reacts with carbonate to form bicarbonate, leaving less carbonate for animals that build shells and skeletons.",
+    equation: "H⁺ + CO₃²⁻ ⇌ HCO₃⁻"
+  }
+];
 
-// state
+const LIFE = {
+  coral: {
+    title: "coral reefs",
+    description: "corals build their reefs from calcium carbonate. less carbonate can make that harder."
+  },
+  shellfish: {
+    title: "shellfish",
+    description: "oysters, mussels, and other shellfish use calcium carbonate to build shells. lower carbonate can make shell-building harder, especially for the young."
+  },
+  plankton: {
+    title: "tiny plankton",
+    description: "some plankton, like pteropods, make tiny calcium carbonate shells. changing seawater chemistry can make those shells harder to build."
+  }
+};
 
-let time = 0;
-
-let selectedYear = BASE_YEAR;
-let selectedScenario = "realistic";
-
+let year = BASE_YEAR;
+let scenario = "realistic";
+let metrics;
+let animationTimer = null;
 let displayPH = BASE_PH;
-
-let currentMetrics = null;
-
-let yearSlider;
-let scenarioSelect;
-let yearDisplay;
-
-let phDisplay;
-let co2Display;
-let acidityDisplay;
-
-let stageYear;
-let stageScenario;
-let scenarioDescription;
-
-let resetBtn;
-
-let infoBtn;
-let closeInfoBtn;
-let infoBox;
-
+let time = 0;
 let reducedMotion = false;
+let canvasResizeObserver = null;
+let currentTab = "baseline";
+let visited = new Set(["baseline"]);
 
-
-// MATH
-
-//Calculate atmospheric CO2 concentration.
-// C(y) = C0 + r * (y - y0)
-
- /* @param {number} year
- * @param {string} scenario
- * @returns {number} CO2 concentration in ppm
- */
-
-function computeCO2(year, scenario) {
-
-  const assumptions = SCENARIOS[scenario];
-
-  if (!assumptions) {
-    throw new Error(`Unknown scenario: ${scenario}`);
-  }
-
-  if (!Number.isFinite(year)) {
-    throw new Error("Year must be a finite number.");
-  }
-
-  const elapsedYears = year - BASE_YEAR;
-  return BASE_CO2 +
-    assumptions.growthRate * elapsedYears;
-
+function co2At(targetYear, key) {
+  return BASE_CO2 + SCENARIOS[key].rate * (targetYear - BASE_YEAR);
 }
 
-
-// Calculate estimated ocean surface pH.
-// pH(C) = pH_preindustrial- k * log10(C / C_preindustrial)
-
- // Two-point calibrated approximation; does NOT solve carbonate equilibrium
- /*
- @param {number} co2
- @returns {number} estimated pH
- */
-
-function computePH(co2) {
-
-  if (!Number.isFinite(co2) || co2 <= 0) {
-    throw new Error("CO2 must be a positive finite number.");
-  }
-
+function phAt(co2) {
   return PREINDUSTRIAL_PH -
-    PH_SENSITIVITY *
-    Math.log10(co2 / PREINDUSTRIAL_CO2);
-
+    PH_SENSITIVITY * Math.log10(co2 / PREINDUSTRIAL_CO2);
 }
 
-// Calculate percentage change in hydrogen-ion
-// Activity relative to the 2025 reference pH.
-
-// H+ ratio = 10^(pH_reference - pH_current)
-
-// Percentage change = (ratio - 1) * 100
-
-/* @param {number} ph
- @returns {number} percentage change
-*/
-
-function computeHydrogenIonChange(ph) {
-
-  if (!Number.isFinite(ph)) {
-    throw new Error("pH must be a finite number.");
-  }
-
-  const ratio = Math.pow(10, BASE_PH - ph);
-  return (ratio - 1) * 100;
-
+function hydrogenChange(ph) {
+  return (10 ** (BASE_PH - ph) - 1) * 100;
 }
 
-// calculate all metrics for a given year and scenario
-// keep all displayed values consistent
-
-function calculateMetrics(year, scenario) {
-  const co2 = computeCO2(year, scenario);
-  const ph = computePH(co2);
-  const hydrogenIonChange =
-    computeHydrogenIonChange(ph);
-
-  return {
-    year,
-    scenario,
-    co2,
-    ph,
-    hydrogenIonChange
-  };
-
-}
-
-// model validation
-function runModelChecks() {
-  // Reference CO2
-  console.assert(
-    computeCO2(BASE_YEAR, "realistic") === BASE_CO2,
-    "Reference CO2 calculation failed."
-  );
-
-  // Reference pH
-  console.assert(
-    Math.abs(computePH(BASE_CO2) - BASE_PH) < 1e-10,
-    "Reference pH calibration failed."
-  );
-
-  // Reference hydrogen-ion change
-  console.assert(
-    Math.abs(computeHydrogenIonChange(BASE_PH)) < 1e-10,
-    "Reference hydrogen-ion calculation failed."
-  );
-
-  // CO2 increase over time
-  console.assert(
-    computeCO2(2100, "severe") >
-    computeCO2(2025, "severe"),
-    "CO2 should increase over time."
-  );
-
-  // pH decrease as CO2 increases
-  console.assert(
-    computePH(500) < computePH(425.62),
-    "pH should decrease as CO2 increases."
-  );
-
-  // Scenario ordering
-  console.assert(
-    computeCO2(2100, "optimistic") <
-    computeCO2(2100, "realistic") &&
-    computeCO2(2100, "realistic") <
-    computeCO2(2100, "severe"),
-    "Scenario ordering failed."
-  );
-
-
-  // Hydrogen-ion percentage
-  const testChange = computeHydrogenIonChange(8.0);
-
-  console.assert(
-    Math.abs(testChange - 25.8925) < 0.01,
-    "Hydrogen-ion percentage calculation failed."
-  );
-
-  console.info("acidtide: mathematical checks completed.");
+function calculate(targetYear, key) {
+  const co2 = co2At(targetYear, key);
+  const ph = phAt(co2);
+  return { co2, ph, hydrogen: hydrogenChange(ph) };
 }
 
 function setup() {
-
   const holder = document.getElementById("sketch-holder");
+  const canvas = createCanvas(holder.clientWidth, holder.clientHeight);
 
-  const canvas = createCanvas(
-    holder.clientWidth,
-    holder.clientHeight
-  );
-
-  canvas.parent("sketch-holder");
-
-  pixelDensity(
-    Math.min(window.devicePixelRatio || 1, 2)
-  );
-
-  noStroke();
-
+  canvas.parent(holder);
+  pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
   reducedMotion = window.matchMedia(
     "(prefers-reduced-motion: reduce)"
   ).matches;
+  if ("ResizeObserver" in window) {
+    canvasResizeObserver = new ResizeObserver(scheduleCanvasResize);
+    canvasResizeObserver.observe(holder);
+  }
+  window.addEventListener("resize", scheduleCanvasResize);
 
-  yearSlider = document.getElementById("yearSlider");
-
-  scenarioSelect =
-    document.getElementById("scenarioSelect");
-
-  yearDisplay =
-    document.getElementById("yearDisplay");
-
-  phDisplay =
-    document.getElementById("phDisplay");
-
-  co2Display =
-    document.getElementById("co2Display");
-
-  acidityDisplay =
-    document.getElementById("acidityDisplay");
-
-  stageYear =
-    document.getElementById("stageYear");
-
-  stageScenario =
-    document.getElementById("stageScenario");
-
-  scenarioDescription =
-    document.getElementById("scenarioDescription");
-
-  resetBtn =
-    document.getElementById("resetBtn");
-
-  infoBtn =
-    document.getElementById("infoBtn");
-
-  closeInfoBtn =
-    document.getElementById("closeInfoBtn");
-
-  infoBox =
-    document.getElementById("infoBox");
-
-
-  // events
-  yearSlider.addEventListener(
-    "input",
-    updateSimulation
-  );
-
-  scenarioSelect.addEventListener(
-    "change",
-    updateSimulation
-  );
-
-  resetBtn.addEventListener(
-    "click",
-    resetSimulation
-  );
-
-  infoBtn.addEventListener(
-    "click",
-    toggleInfo
-  );
-
-  closeInfoBtn.addEventListener(
-    "click",
-    toggleInfo
-  );
-
-
-  // init
-  runModelChecks();
+  bindControls();
   updateSimulation();
-
+  updateProgress();
 }
 
+function bindControls() {
+  document.getElementById("yearSlider").addEventListener("input", event => {
+    year = Number(event.target.value);
+    updateSimulation();
+  });
 
-// interface update(s)/ing
+  document.getElementById("scenarioSelect").addEventListener("change", event => {
+    scenario = event.target.value;
+    updateSimulation();
+  });
+
+  document.querySelectorAll('input[name="scenarioChoice"]').forEach(input => {
+    input.addEventListener("change", event => {
+      const scenarioSelect = document.getElementById("scenarioSelect");
+      scenarioSelect.value = event.target.value;
+      scenarioSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    input.addEventListener("click", () => {
+      requestAnimationFrame(() => {
+        document.getElementById("scenarioDropdown").open = false;
+        document.getElementById("scenarioTrigger").focus();
+      });
+    });
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", resetSimulation);
+  document.getElementById("playBtn").addEventListener("click", togglePlayback);
+  document.getElementById("infoBtn").addEventListener("click", toggleInfo);
+  document.getElementById("closeInfoBtn").addEventListener("click", toggleInfo);
+  document.getElementById("exploreBtn").addEventListener("click", openExplore);
+  document.getElementById("backBtn").addEventListener("click", closeExplore);
+
+  document.querySelectorAll(".tab").forEach(button => {
+    button.addEventListener("click", () => showTab(button.dataset.tab));
+  });
+
+  document.querySelectorAll(".reaction").forEach(button => {
+    button.addEventListener("click", () => {
+      showReaction(Number(button.dataset.reaction));
+    });
+  });
+
+  document.querySelectorAll(".life-card").forEach(button => {
+    button.addEventListener("click", () => showLife(button.dataset.life));
+  });
+}
 
 function updateSimulation() {
+  metrics = calculate(year, scenario);
 
-  selectedYear = Number(yearSlider.value);
-  selectedScenario = scenarioSelect.value;
+  document.getElementById("yearDisplay").textContent = year;
+  document.getElementById("stageYear").textContent = year;
+  document.getElementById("stageScenario").textContent = SCENARIOS[scenario].name;
+  document.getElementById("scenarioDescription").textContent =
+    SCENARIOS[scenario].description;
+  syncScenarioDropdown();
 
-  currentMetrics = calculateMetrics(
-    selectedYear,
-    selectedScenario
-  );
+  document.getElementById("phDisplay").textContent = metrics.ph.toFixed(2);
+  document.getElementById("co2Display").textContent = metrics.co2.toFixed(1);
 
-  yearDisplay.textContent = selectedYear;
-  stageYear.textContent = selectedYear;
-
-
-  // types of secnarios
-  const scenarioNames = {
-    optimistic: "optimistic scenario",
-    realistic: "realistic scenario",
-    severe: "severe scenario"
-
-  };
-
-  stageScenario.textContent =
-    scenarioNames[selectedScenario];
-
-  scenarioDescription.textContent =
-    SCENARIOS[selectedScenario].description;
-
-
-  // metricss
-  phDisplay.textContent =
-    currentMetrics.ph.toFixed(2);
-
-  co2Display.textContent =
-    currentMetrics.co2.toFixed(1);
-
-  const change =
-    currentMetrics.hydrogenIonChange;
-
-  acidityDisplay.textContent =
-    `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`;
+  const sign = metrics.hydrogen >= 0 ? "+" : "";
+  document.getElementById("acidityDisplay").textContent =
+    `${sign}${metrics.hydrogen.toFixed(1)}%`;
 
 }
 
+function syncScenarioDropdown() {
+  const scenarioSelect = document.getElementById("scenarioSelect");
+  document.getElementById("scenarioCurrent").textContent =
+    scenarioSelect.options[scenarioSelect.selectedIndex].textContent;
 
-// reset to original state
+  document.querySelectorAll('input[name="scenarioChoice"]').forEach(input => {
+    input.checked = input.value === scenarioSelect.value;
+  });
+}
+
 function resetSimulation() {
-  yearSlider.value = BASE_YEAR;
-  scenarioSelect.value = "realistic";
+  stopPlayback();
+  year = BASE_YEAR;
+  scenario = "realistic";
+
+  document.getElementById("yearSlider").value = year;
+  document.getElementById("scenarioSelect").value = scenario;
+
   updateSimulation();
 }
 
-// display info panel
+function togglePlayback() {
+  if (animationTimer) {
+    stopPlayback();
+    return;
+  }
+
+  if (year >= 2100) year = BASE_YEAR;
+
+  document.getElementById("playBtn").textContent = "Ⅱ pause timeline";
+
+  animationTimer = setInterval(() => {
+    year = Math.min(2100, year + 1);
+    document.getElementById("yearSlider").value = year;
+    updateSimulation();
+
+    if (year >= 2100) stopPlayback();
+  }, 160);
+}
+
+function stopPlayback() {
+  clearInterval(animationTimer);
+  animationTimer = null;
+
+  const button = document.getElementById("playBtn");
+  if (button) button.textContent = "▶ play timeline";
+}
+
 function toggleInfo() {
+  const box = document.getElementById("infoBox");
+  box.hidden = !box.hidden;
 
-  const isHidden = infoBox.hidden;
-
-  infoBox.hidden = !isHidden;
-
-  infoBtn.setAttribute(
+  document.getElementById("infoBtn").setAttribute(
     "aria-expanded",
-    String(isHidden)
+    String(!box.hidden)
   );
+}
+
+function openExplore() {
+  stopPlayback();
+  document.getElementById("simulationPage").hidden = true;
+  document.getElementById("explorePage").hidden = false;
+  showTab(currentTab);
+}
+
+function closeExplore() {
+  document.getElementById("explorePage").hidden = true;
+  document.getElementById("simulationPage").hidden = false;
+  requestAnimationFrame(resizeOceanCanvas);
+}
+
+function showTab(name) {
+  const tabs = Array.from(document.querySelectorAll(".tab"));
+  const previousIndex = tabs.findIndex(button => button.dataset.tab === currentTab);
+  const nextIndex = tabs.findIndex(button => button.dataset.tab === name);
+  const shouldSlide = name !== currentTab;
+  currentTab = name;
+
+  tabs.forEach(button => {
+    button.classList.toggle("active", button.dataset.tab === name);
+  });
+
+  document.querySelectorAll(".panel").forEach(panel => {
+    const active = panel.id === `panel-${name}`;
+    panel.hidden = !active;
+    panel.classList.toggle("active", active);
+    panel.classList.toggle(
+      "slide-from-right",
+      active && shouldSlide && nextIndex > previousIndex
+    );
+    panel.classList.toggle(
+      "slide-from-left",
+      active && shouldSlide && nextIndex < previousIndex
+    );
+  });
+
+  updateTabIndicator();
+  visited.add(name);
+  updateProgress();
+}
+
+function updateTabIndicator() {
+  const tabs = document.querySelector(".tabs");
+  const activeTab = tabs.querySelector(".tab.active");
+  const tabsRect = tabs.getBoundingClientRect();
+  const activeRect = activeTab.getBoundingClientRect();
+
+  tabs.style.setProperty(
+    "--indicator-left",
+    `${activeRect.left - tabsRect.left - tabs.clientLeft}px`
+  );
+  tabs.style.setProperty("--indicator-width", `${activeRect.width}px`);
+}
+
+function showReaction(index) {
+  const item = REACTIONS[index];
+
+  document.querySelectorAll(".reaction").forEach(button => {
+    button.classList.toggle(
+      "active",
+      Number(button.dataset.reaction) === index
+    );
+  });
+
+  document.getElementById("reactionTitle").textContent = item.title;
+  document.getElementById("reactionDescription").textContent = item.description;
+  document.getElementById("reactionEquation").textContent = item.equation;
 
 }
 
-// animation
-function draw() {
+function showLife(key) {
+  const item = LIFE[key];
 
+  document.querySelectorAll(".life-card").forEach(button => {
+    button.classList.toggle("active", button.dataset.life === key);
+  });
+
+  document.getElementById("lifeTitle").textContent = item.title;
+  document.getElementById("lifeDescription").textContent = item.description;
+}
+
+function updateProgress() {
+  const tabs = Array.from(document.querySelectorAll(".tab"));
+  const count = tabs.filter(button => visited.has(button.dataset.tab)).length;
+
+  document.getElementById("progressText").textContent =
+    `${count} of ${tabs.length}`;
+
+  document.getElementById("progressFill").style.width =
+    `${(count / tabs.length) * 100}%`;
+}
+
+function draw() {
   if (!reducedMotion) {
     time = (time + 0.006) % TWO_PI;
   }
 
-  if (currentMetrics) {
-
+  if (metrics) {
     displayPH = lerp(
       displayPH,
-      currentMetrics.ph,
+      metrics.ph,
       0.035
     );
 
     drawBackground();
-
     drawWaves(displayPH);
-
   }
-
 }
 
-// bg
 function drawBackground() {
-
   const ctx = drawingContext;
 
-  const gradient = ctx.createLinearGradient(
-    0,
-    0,
-    0,
-    height
-  );
-
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
   gradient.addColorStop(0, "#b3dce9");
   gradient.addColorStop(0.4, "#5598b6");
   gradient.addColorStop(1, "#174b69");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, width, height);
 
-  // some light
   push();
-
   noStroke();
-
   fill(180, 225, 240, 17);
-
-  ellipse(
-    width * 0.73,
-    height * 0.32,
-    width * 0.75,
-    height * 0.55
-  );
-
+  ellipse(width * 0.73, height * 0.32, width * 0.75, height * 0.55);
   pop();
-
 }
 
-// WAVES
 function drawWaves(ph) {
-
   const baseY = height * 0.57;
   const severity = constrain(
     (BASE_PH - ph) / 0.25,
@@ -460,24 +376,15 @@ function drawWaves(ph) {
   );
 
   const calmColor = color(145, 208, 226);
-
   const affectedColor = color(74, 137, 165);
-
   const WAVE_LAYERS = 4;
 
-
-  for (
-    let layer = 0;
-    layer < WAVE_LAYERS;
-    layer++
-  ) {
-    // wave math
+  for (let layer = 0; layer < WAVE_LAYERS; layer++) {
     const depth = layer / (WAVE_LAYERS - 1);
     const amplitude = 24 + depth * 15;
     const frequency = 0.009 + depth * 0.004;
     const speed = 0.7 - depth * 0.23;
     const offsetY = depth * 29;
-
     const waveColor = lerpColor(
       calmColor,
       affectedColor,
@@ -485,31 +392,20 @@ function drawWaves(ph) {
     );
 
     waveColor.setAlpha(190 - depth * 45);
-
     fill(waveColor);
-
     noStroke();
-
     beginShape();
 
-
-    for (
-      let x = -10;
-      x <= width + 10;
-      x += 5
-    ) {
-
+    for (let x = -10; x <= width + 10; x += 5) {
       const primaryWave = Math.sin(
         x * frequency +
         time * speed +
         layer * 1.7
       );
-
       const secondaryWave = Math.sin(
         x * frequency * 0.47 -
         time * speed * 0.65
       );
-
       const y =
         baseY +
         offsetY +
@@ -517,31 +413,39 @@ function drawWaves(ph) {
         secondaryWave * amplitude * 0.28;
 
       vertex(x, y);
-
     }
 
-
     vertex(width + 10, height);
-
     vertex(-10, height);
-
     endShape(CLOSE);
-
   }
-
 }
 
-// make it responsive
 function windowResized() {
+  scheduleCanvasResize();
+}
 
-  const holder =
-    document.getElementById("sketch-holder");
+function scheduleCanvasResize() {
+  requestAnimationFrame(() => {
+    resizeOceanCanvas();
+    const explorePage = document.getElementById("explorePage");
+    if (!explorePage.hidden) updateTabIndicator();
+  });
+}
 
-  if (!holder) return;
+function resizeOceanCanvas() {
+  const simulationPage = document.getElementById("simulationPage");
+  if (!simulationPage || simulationPage.hidden) return;
 
-  resizeCanvas(
-    holder.clientWidth,
-    holder.clientHeight
-  );
+  const holder = document.getElementById("sketch-holder");
+  const canvasWidth = holder.clientWidth;
+  const canvasHeight = holder.clientHeight;
 
+  if (
+    canvasWidth > 0 &&
+    canvasHeight > 0 &&
+    (width !== canvasWidth || height !== canvasHeight)
+  ) {
+    resizeCanvas(canvasWidth, canvasHeight);
+  }
 }

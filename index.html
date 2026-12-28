@@ -1,161 +1,241 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Visualization of ocean acidification and changing atmospheric carbon dioxide."/>
-  <meta name="theme-color" content="#f8faf9" />
-
-  <link rel="stylesheet" href="style.css" />
-
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f8f8">
   <title>acidtide</title>
-
+  <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/p5@1.9.3/lib/p5.min.js"></script>
 </head>
-
 <body>
-  <div class="app-shell">
-    <main class="layout">
-
-      <!-- sidebar -->
-      <aside class="control-panel">
-        <div class="panel-heading">
-          <h1>Ocean<br />acidification</h1>
-
-          <p>how does changing atmospheric carbon dioxide
-            affect ocean surface chemistry?
-          </p>
+  <main class="app">
+    <section id="simulationPage" class="page simulation-page">
+      <aside class="controls">
+        <div class="intro">
+          <h1>ocean<br>acidification</h1>
+          <p>what happens to seawater as CO₂ rises, and how does that affect sea life?</p>
         </div>
 
-        <!-- year -->
-        <div class="control-section">
-          <div class="section-heading">
+        <section class="control-group">
+          <div class="label-line">
             <label for="yearSlider">year</label>
-            <output id="yearDisplay" for="yearSlider">2026</output>
+            <output id="yearDisplay">2026</output>
           </div>
+          <input id="yearSlider" type="range" min="2026" max="2100" value="2026">
+          <div class="range-labels"><span>2026</span><span>2100</span></div>
+        </section>
 
-          <input id="yearSlider" type="range" min="2026" max="2100" value="2026" step="1" />
-
-          <div class="range-labels">
-            <span>2026</span>
-            <span>2100</span>
-          </div>
-
-        </div>
-
-        <!-- scenario -->
-        <div class="control-section">
-
-          <label class="field-label" for="scenarioSelect">
-            emissions scenario
-          </label>
-
-          <select id="scenarioSelect">
-            <option value="optimistic">
-              optimistic / low growth
-            </option>
-
-            <option value="realistic" selected>
-              realistic / moderate growth
-            </option>
-
-            <option value="severe">
-              severe / high growth
-            </option>
+        <section class="control-group">
+          <span id="scenarioLabel" class="control-group-label">CO₂ growth scenario</span>
+          <details id="scenarioDropdown" class="scenario-dropdown" aria-labelledby="scenarioLabel">
+            <summary id="scenarioTrigger" class="scenario-trigger" aria-controls="scenarioOptions">
+              <span id="scenarioCurrent">moderate</span>
+              <svg class="scenario-arrow" aria-hidden="true" viewBox="0 0 512 512">
+                <path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"></path>
+              </svg>
+            </summary>
+            <div id="scenarioOptions" class="scenario-options" role="radiogroup" aria-labelledby="scenarioLabel">
+              <label class="scenario-option">
+                <input type="radio" name="scenarioChoice" value="optimistic">
+                <span>low</span>
+              </label>
+              <label class="scenario-option">
+                <input type="radio" name="scenarioChoice" value="realistic" checked>
+                <span>moderate</span>
+              </label>
+              <label class="scenario-option">
+                <input type="radio" name="scenarioChoice" value="severe">
+                <span>high</span>
+              </label>
+            </div>
+          </details>
+          <select id="scenarioSelect" hidden>
+            <option value="optimistic">low</option>
+            <option value="realistic" selected>moderate</option>
+            <option value="severe">high</option>
           </select>
+          <p id="scenarioDescription" class="hint">CO₂ goes up by 1.5 ppm a year.</p>
+        </section>
 
-          <p id="scenarioDescription" class="field-description">* assumes atmospheric CO₂ increases by 1.5 ppm annually.</p>
+        <div class="actions">
+          <button id="playBtn" class="primary" type="button">▶ play timeline</button>
+          <button id="resetBtn" class="secondary" type="button">reset</button>
         </div>
 
-        <button id="resetBtn" class="reset-button" type="button"><span>↺</span>reset</button>
-        <br>
-
-        <!-- assumptions -->
-        <div class="assumptions">
-          <label class="field-label" for="scenarioSelect">assumptions</label>
-          <div class="assumption-row">
-            <span>reference year</span>
-            <strong>2026</strong>
-          </div>
-
-          <div class="assumption-row">
-            <span>reference CO₂</span>
-            <strong>425.62 ppm</strong>
-          </div>
-
-          <div class="assumption-row">
-            <span>reference pH</span>
-            <strong>8.10</strong>
-          </div>
-
+        <div class="reference">
+          <h2>starting point</h2>
+          <div><span>year</span><strong>2026</strong></div>
+          <div><span>atmospheric CO₂</span><strong>425.62 ppm</strong></div>
+          <div><span>ocean pH</span><strong>8.10</strong></div>
+          <p>values come from a simplified model that ignores many real-world factors - this is not a scientific prediction!</p>
         </div>
       </aside>
 
-      <!-- ocean -->
-      <section class="ocean-stage" aria-label="Animated ocean visualization">
+      <section class="simulation-main">
+        <div class="simulation-visual">
+          <div id="sketch-holder"></div>
 
-        <div id="sketch-holder"></div>
-        <div class="stage-overlay">
-          <div class="stage-top">
-            <div>
-              <h2 id="stageYear">2025</h2>
-              <p id="stageScenario">realistic scenario</p>
+          <div class="visual-content">
+            <header class="visual-header">
+              <div>
+                <div class="visual-kicker">simulation</div>
+                <h2 id="stageYear">2026</h2>
+                <p id="stageScenario">moderate growth</p>
+              </div>
+              <button id="infoBtn" class="info-button" type="button" aria-expanded="false">?</button>
+            </header>
+
+            <div id="infoBox" class="info-box" hidden>
+              <button id="closeInfoBtn" type="button">×</button>
+              <h3>how the model works</h3>
+              <p>this model adds CO₂ at a fixed rate and estimates ocean pH from it. real ocean chemistry also depends on things like temperature, salinity, currents, and marine life.</p>
             </div>
 
-            <button id="infoBtn" class="info-button" type="button" aria-label="about this simulation" aria-expanded="false" aria-controls="infoBox">i</button>
+            <div class="visual-bottom">
+              <div class="metrics">
+                <article class="metric">
+                  <span>ocean pH</span>
+                  <strong id="phDisplay">8.10</strong>
+                  <small>lower pH means more acidic</small>
+                </article>
+                <article class="metric">
+                  <span>atmospheric CO₂</span>
+                  <strong id="co2Display">425.6</strong>
+                  <small>parts per million (ppm)</small>
+                </article>
+                <article class="metric">
+                  <span>hydrogen ions</span>
+                  <strong id="acidityDisplay">+0.0%</strong>
+                  <small>change since 2026</small>
+                </article>
+              </div>
 
+              <div class="visual-caption">
+                <strong>what's happening?</strong>
+                <span>more CO₂ in the air → more dissolves in seawater → more hydrogen ions → lower pH.</span>
+              </div>
+            </div>
           </div>
+        </div>
 
-          <!-- info box -->
-          <div id="infoBox" class="info-box" hidden>
+        <button id="exploreBtn" class="explore-button" type="button">
+          learn more <span>→</span>
+        </button>
+      </section>
+    </section>
 
-            <button id="closeInfoBtn" class="close-info" type="button" aria-label="Close information"> × </button>
-            <h3>about</h3>
-
-            <p>
-              The ocean absorbs approximately 30% of the carbon
-              dioxide released into the atmosphere.
-            </p>
-
-            <p>
-              Dissolved CO₂ participates in chemical reactions
-              that increase hydrogen-ion concentration and lower
-              seawater pH.
-            </p>
-
-            <p>
-              This visualization uses a simplified logarithmic
-              relationship to illustrate the trend. It's NOT a
-              full carbonate-system or climate model.
-            </p>
-
-          </div>
-
-          <!-- metrics -->
-          <div class="metrics">
-            <article class="metric-card">
-              <span class="metric-label">surface ocean pH</span>
-              <strong id="phDisplay">8.10</strong>
-              <span class="metric-note">estimated pH</span>
-            </article>
-
-            <article class="metric-card">
-              <span class="metric-label">atmospheric CO₂</span>
-              <strong id="co2Display">425.6</strong>
-              <span class="metric-note">ppm (parts per million)</span>
-            </article>
-
-            <article class="metric-card">
-              <span class="metric-label">hydrogen ions</span>
-              <strong id="acidityDisplay">+0.0%</strong>
-              <span class="metric-note">change since 2026</span>
-            </article>
+    <section id="explorePage" class="page explore-page" hidden>
+      <section class="explore-heading">
+        <div>
+          <h1>learn more</h1>
+        </div>
+        <div class="explore-heading-actions">
+          <button id="backBtn" class="back-button" type="button">← back to simulation</button>
+          <div class="progress">
+            <span id="progressText">1 of 3</span>
+            <div class="progress-track"><div id="progressFill"></div></div>
           </div>
         </div>
       </section>
-    </main>
-  </div>
 
+      <nav class="tabs" aria-label="learn more sections">
+        <button class="tab active" data-tab="baseline">01 <span>baseline</span></button>
+        <button class="tab" data-tab="chemistry">02 <span>chemistry</span></button>
+        <button class="tab" data-tab="life">03 <span>marine life</span></button>
+      </nav>
+
+      <main class="explore-content">
+
+        <section class="panel active" id="panel-baseline">
+          <div class="panel-copy">
+            <p>the ocean is naturally a little alkaline. acidification means its pH is going down; it doesn't mean seawater is already acidic.</p>
+          </div>
+
+          <div class="baseline-values">
+            <article>
+              <span>atmospheric CO₂</span>
+              <strong>425.62 <small>ppm</small></strong>
+              <p>how much CO₂ is in the air.</p>
+            </article>
+            <article>
+              <span>average ocean pH</span>
+              <strong>8.10</strong>
+              <p>seawater is naturally a little alkaline.</p>
+            </article>
+            <article>
+              <span>neutral pH</span>
+              <strong>7.00</strong>
+              <p>pure water is neutral at about pH 7.</p>
+            </article>
+          </div>
+
+          <div class="takeaway">
+            <strong>a note</strong>
+            <p>the pH scale is logarithmic, so even a small drop can cause a huge increase in hydrogen ions.</p>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-chemistry" hidden>
+          <div class="panel-copy">
+            <h2>how the chemistry works</h2>
+            <p>follow CO₂ from the air into seawater, one step at a time.</p>
+          </div>
+
+          <div class="chemistry-layout">
+            <div class="reaction-list">
+              <button class="reaction active" data-reaction="0">1. CO₂ dissolves</button>
+              <button class="reaction" data-reaction="1">2. carbonic acid forms</button>
+              <button class="reaction" data-reaction="2">3. hydrogen ions increase</button>
+              <button class="reaction" data-reaction="3">4. carbonate decreases</button>
+            </div>
+
+            <article class="reaction-explanation">
+              <h3 id="reactionTitle">carbon dioxide dissolves</h3>
+              <p id="reactionDescription">CO₂ moves from the air into seawater.</p>
+              <div id="reactionEquation" class="equation">CO₂ (g) ⇌ CO₂ (aq)</div>
+            </article>
+          </div>
+
+          <div class="takeaway">
+            <strong>why it matters</strong>
+            <p>these changes leave less carbonate for animals that build shells and skeletons.</p>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-life" hidden>
+          <div class="panel-copy">
+            <h2>what about sea life?</h2>
+            <p>some sea life needs carbonate to build shells and skeletons. when there's less of it, building gets harder.</p>
+          </div>
+
+          <div class="life-layout">
+            <div class="life-grid">
+              <button class="life-card active" data-life="coral">
+                <span class="life-symbol">✳</span>
+                <strong>corals</strong>
+                <small>build reef skeletons</small>
+              </button>
+              <button class="life-card" data-life="shellfish">
+                <span class="life-symbol">◒</span>
+                <strong>shellfish</strong>
+                <small>build their shells</small>
+              </button>
+              <button class="life-card" data-life="plankton">
+                <span class="life-symbol">·</span>
+                <strong>plankton</strong>
+                <small>feed ocean life</small>
+              </button>
+            </div>
+
+            <article class="life-explanation">
+              <h3 id="lifeTitle">coral reefs</h3>
+              <p id="lifeDescription">corals build their reefs from calcium carbonate. less carbonate can make that harder.</p>
+            </article>
+          </div>
+      </main>
+    </section>
+  </main>
   <script src="script.js"></script>
 </body>
 </html>
